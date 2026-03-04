@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>班級互動式座位表 (自動記憶+點擊入座)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+
+        .header-controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        button {
+            padding: 10px 20px;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: background-color 0.3s, transform 0.1s;
+        }
+
+        button:active { transform: scale(0.96); }
+        button.export-btn { background-color: #4CAF50; }
+        button.export-btn:hover { background-color: #45a049; }
+        button.toggle-btn { background-color: #2196F3; }
+        button.toggle-btn:hover { background-color: #1976D2; }
+        button.reset-btn { background-color: #FF9800; }
+        button.reset-btn:hover { background-color: #F57C00; }
+        button.edit-btn { background-color: #9C27B0; }
+        button.edit-btn:hover { background-color: #7B1FA2; }
+
+        .tips-text {
+            width: 100%;
+            text-align: center;
+            color: #555;
+            font-size: 14px;
+            margin-bottom: 15px;
+            font-weight: bold;
+            background: #fff9c4;
+            padding: 8px;
+            border-radius: 6px;
+            max-width: 800px;
+        }
+
+        .main-container {
+            display: flex;
+            gap: 30px;
+            align-items: flex-start;
+            max-width: 1200px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        /* 左側：擷取圖片的範圍 (座位表) */
+        #capture-area {
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+            width: 800px;
+            box-sizing: border-box;
+            position: relative;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 講台樣式 */
+        .podium {
+            width: 300px;
+            height: 50px;
+            background: #5c6bc0;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 20px;
+            letter-spacing: 4px;
+            box-shadow: inset 0 -3px 0 rgba(0,0,0,0.2);
+        }
+
+        .podium.teacher-view { margin-top: 40px; margin-bottom: 0; }
+        .podium.student-view { margin-top: 0; margin-bottom: 40px; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 15px;
+        }
+
+        /* 右側：待選區 */
+        .sidebar {
+            width: 280px;
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+            height: 600px;
+            box-sizing: border-box;
+        }
+
+        .sidebar h3 {
+            margin-top: 0;
+            text-align: center;
+            color: #333;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+
+        .waiting-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            overflow-y: auto;
+            align-content: flex-start;
+            flex-grow: 1;
+            padding: 10px;
+            background: #fafafa;
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+            min-height: 100px;
+        }
+
+        .waiting-grid.drag-over {
+            background: #e8eaf6;
+            border-color: #3f51b5;
+            border-style: solid;
+        }
+
+        /* 座位容器 */
+        .seat {
+            width: 100%;
+            height: 90px;
+            background: #f0f0f0;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px dashed #ccc;
+            position: relative;
+            transition: all 0.2s ease;
+            cursor: pointer; /* 提示可以點擊 */
+        }
+
+        .seat:hover {
+            border-color: #7986cb;
+            background-color: #e8eaf6;
+        }
+
+        .seat.drag-over {
+            background: #e8eaf6;
+            border-color: #3f51b5;
+            border-style: solid;
+        }
+
+        /* 學生卡片 */
+        .student {
+            width: 100%;
+            height: 100%;
+            background: #ffffff;
+            border: 2px solid #7986cb;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            user-select: none;
+            box-sizing: border-box;
+            pointer-events: none; /* 讓點擊事件直接穿透到父元素(.seat) */
+        }
+
+        .waiting-grid .student {
+            width: 100px;
+            height: 70px;
+            pointer-events: auto; /* 在待選區的卡片保留自己可點擊/可拖曳的屬性 */
+        }
+
+        .student:active { cursor: grabbing; }
+        .student.dragging { opacity: 0.5; }
+        .student .number { font-size: 14px; color: #757575; font-weight: bold; }
+        .student .name { font-size: 18px; font-weight: bold; color: #333; margin-top: 4px; }
+        .waiting-grid .student .name { font-size: 16px; }
+
+        /* 編輯名單彈出視窗 */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            width: 400px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .modal-content h3 { margin-top: 0; }
+        .modal-content textarea {
+            width: 100%;
+            height: 300px;
+            resize: vertical;
+            padding: 10px;
+            font-size: 16px;
+            font-family: inherit;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            margin-bottom: 15px;
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        .btn-cancel { background-color: #9e9e9e; }
+        .btn-cancel:hover { background-color: #757575; }
+        .btn-save { background-color: #4CAF50; }
+        .btn-save:hover { background-color: #45a049; }
+        
+        .hint-text {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header-controls">
+        <button class="toggle-btn" onclick="togglePerspective()" id="toggleBtn">🔄 切換為學生視角</button>
+        <button class="export-btn" onclick="exportToImage()">📸 匯出當前視角</button>
+        <button class="reset-btn" onclick="resetSeats()">🗑️ 重置座位 (移至待選)</button>
+        <button class="edit-btn" onclick="openEditModal()">📝 編輯學生名單</button>
+    </div>
+
+    <div class="tips-text">💡 小提示：您可以直接「拖曳」學生，或者點擊「空座位」依號碼自動填入，點擊「已有學生的座位」將其退回待選區。網頁會自動記憶您的進度！</div>
+
+    <div class="main-container">
+        <div id="capture-area">
+            <div class="podium" id="podium-text">講台</div>
+            <div class="grid" id="seating-grid"></div>
+        </div>
+
+        <div class="sidebar">
+            <h3>待安排學生</h3>
+            <div class="waiting-grid" id="waiting-grid" data-type="waiting"></div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="editModal">
+        <div class="modal-content">
+            <h3>編輯全班學生名單</h3>
+            <div class="hint-text">請輸入「座號 姓名」或「座號+姓名」，每行一位學生。<br>例如：1 黃振齊</div>
+            <textarea id="studentListInput"></textarea>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="closeEditModal()">取消</button>
+                <button class="btn-save" onclick="saveStudentList()">儲存並重置</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 核心資料狀態 ---
+        let isTeacherView = true; 
+        let allStudents = [];
+        let seatsData = Array(30).fill("");
+        let waitingData = [];
+
+        // 預設資料 (首次載入或沒有暫存時使用)
+        const defaultAllStudents = [
+            "1 黃振齊", "2 曾祺幃", "3 莊喆元", "4 陳炫安", "5 魏展詣", 
+            "6 蔡秉鈞", "7 吳承訓", "8 姚力華", "9 郭孟書", "10 林辰儒", 
+            "11 蒲泓睿", "12 陳永蒼", "13 黎紫馨", "14 湯沛婕", "15 彭唯琳", 
+            "16 許昀忻", "17 陳梓筠", "18 蔡詩蘋", "19 許毓恩", "20 彭嬿橦", 
+            "21 李宥蓁", "22 蔡沅希", "23 張芸霏", "24 陳庭榆", "25 吳畇諠", "26 黃苡喬"
+        ];
+        
+        const defaultLayout = [
+            "", "", "20 彭嬿橦", "4 陳炫安", "15 彭唯琳",
+            "9 郭孟書", "17 陳梓筠", "23 張芸霏", "18 蔡詩蘋", "25 吳畇諠",
+            "7 吳承訓", "8 姚力華", "5 魏展詣", "19 許毓恩", "24 陳庭榆",
+            "1 黃振齊", "10 林辰儒", "26 黃苡喬", "6 蔡秉鈞", "16 許昀忻",
+            "14 湯沛婕", "11 蒲泓睿", "21 李宥蓁", "12 陳永蒼", "",
+            "3 莊喆元", "13 黎紫馨", "2 曾祺幃", "22 蔡沅希", ""
+        ];
+
+        // --- LocalStorage 自動記憶功能 ---
+        function loadFromLocalStorage() {
+            const savedAll = localStorage.getItem('seatingAllStudents');
+            const savedSeats = localStorage.getItem('seatingSeatsData');
+            const savedWaiting = localStorage.getItem('seatingWaitingData');
+            const savedView = localStorage.getItem('seatingIsTeacherView');
+
+            if (savedAll && savedSeats && savedWaiting) {
+                // 如果有存檔，載入存檔
+                allStudents = JSON.parse(savedAll);
+                seatsData = JSON.parse(savedSeats);
+                waitingData = JSON.parse(savedWaiting);
+                if (savedView !== null) isTeacherView = JSON.parse(savedView);
+            } else {
+                // 如果沒有存檔，載入預設值
+                allStudents = [...defaultAllStudents];
+                seatsData = defaultLayout.map(s => normalizeStudentString(s));
+                // 找出不在座位上的學生放到待選區
+                let placedStudents = seatsData.filter(s => s !== "");
+                waitingData = allStudents.filter(s => !placedStudents.includes(s));
+            }
+        }
+
+        function saveState() {
+            localStorage.setItem('seatingAllStudents', JSON.stringify(allStudents));
+            localStorage.setItem('seatingSeatsData', JSON.stringify(seatsData));
+            localStorage.setItem('seatingWaitingData', JSON.stringify(waitingData));
+            localStorage.setItem('seatingIsTeacherView', JSON.stringify(isTeacherView));
+        }
+
+        // --- 字串處理與排序 ---
+        function normalizeStudentString(str) {
+            if (!str || str.trim() === "") return "";
+            const match = str.match(/^(\d+)\s*(.*)$/);
+            if (match) return `${match[1]} ${match[2]}`.trim();
+            return str.trim();
+        }
+
+        function sortStudentsArray(arr) {
+            return arr.sort((a, b) => {
+                const numA = parseInt(a.match(/^\d+/) ? a.match(/^\d+/)[0] : 0);
+                const numB = parseInt(b.match(/^\d+/) ? b.match(/^\d+/)[0] : 0);
+                return numA - numB;
+            });
+        }
+
+        // --- 渲染畫面 ---
+        function renderAll() {
+            const captureArea = document.getElementById('capture-area');
+            const gridContainer = document.getElementById('seating-grid');
+            const waitingContainer = document.getElementById('waiting-grid');
+            const podiumText = document.getElementById('podium-text');
+            const toggleBtn = document.getElementById('toggleBtn');
+
+            // 視角切換
+            if (isTeacherView) {
+                podiumText.textContent = '講台 (教師視角)';
+                podiumText.className = 'podium teacher-view';
+                toggleBtn.textContent = '🔄 切換為學生視角';
+                captureArea.appendChild(gridContainer);
+                captureArea.appendChild(podiumText);
+            } else {
+                podiumText.textContent = '講台 (學生視角)';
+                podiumText.className = 'podium student-view';
+                toggleBtn.textContent = '🔄 切換為老師視角';
+                captureArea.appendChild(podiumText);
+                captureArea.appendChild(gridContainer);
+            }
+
+            // 1. 渲染座位區
+            gridContainer.innerHTML = '';
+            for (let i = 0; i < 30; i++) {
+                let dataIndex = isTeacherView ? i : (29 - i);
+                let studentStr = seatsData[dataIndex];
+
+                const seatDiv = document.createElement('div');
+                seatDiv.className = 'seat';
+                seatDiv.dataset.type = 'seat';
+                seatDiv.dataset.index = dataIndex;
+
+                // 加入點擊事件 (點擊入座/退回)
+                seatDiv.addEventListener('click', handleSeatClick);
+
+                // 加入拖曳事件
+                seatDiv.addEventListener('dragover', handleDragOver);
+                seatDiv.addEventListener('dragenter', handleDragEnter);
+                seatDiv.addEventListener('dragleave', handleDragLeave);
+                seatDiv.addEventListener('drop', handleDrop);
+
+                if (studentStr !== "") {
+                    seatDiv.appendChild(createStudentCard(studentStr, 'seat', dataIndex));
+                }
+                gridContainer.appendChild(seatDiv);
+            }
+
+            // 2. 渲染待選區
+            waitingContainer.innerHTML = '';
+            waitingData = sortStudentsArray(waitingData);
+            
+            waitingData.forEach((studentStr, index) => {
+                waitingContainer.appendChild(createStudentCard(studentStr, 'waiting', index));
+            });
+
+            waitingContainer.addEventListener('dragover', handleDragOver);
+            waitingContainer.addEventListener('dragenter', handleDragEnter);
+            waitingContainer.addEventListener('dragleave', handleDragLeave);
+            waitingContainer.addEventListener('drop', handleDrop);
+
+            // 每次渲染完自動存檔
+            saveState();
+        }
+
+        // 建立卡片
+        function createStudentCard(studentStr, sourceType, sourceIndex) {
+            const match = studentStr.match(/^(\d+)\s*(.*)$/);
+            let number = "", name = studentStr;
+            if (match) { number = match[1]; name = match[2]; }
+
+            const studentDiv = document.createElement('div');
+            studentDiv.className = 'student';
+            studentDiv.draggable = true;
+            studentDiv.dataset.studentStr = studentStr;
+            studentDiv.dataset.sourceType = sourceType;
+            studentDiv.dataset.sourceIndex = sourceIndex;
+            
+            const numSpan = document.createElement('span');
+            numSpan.className = 'number';
+            numSpan.textContent = number;
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'name';
+            nameSpan.textContent = name;
+
+            studentDiv.appendChild(numSpan);
+            studentDiv.appendChild(nameSpan);
+
+            studentDiv.addEventListener('dragstart', handleDragStart);
+            studentDiv.addEventListener('dragend', handleDragEnd);
+
+            return studentDiv;
+        }
+
+        // --- 點擊座位邏輯 (自動入座/退回) ---
+        function handleSeatClick(e) {
+            const targetIndex = parseInt(this.dataset.index);
+            const currentStudent = seatsData[targetIndex];
+
+            if (currentStudent === "") {
+                // 點擊空座位：從待選區抓第一個人(已按號碼排序)放入
+                if (waitingData.length > 0) {
+                    const nextStudent = waitingData.shift(); // 取出並移除第一個
+                    seatsData[targetIndex] = nextStudent;
+                    renderAll();
+                }
+            } else {
+                // 點擊已有人的座位：將該學生退回待選區
+                waitingData.push(currentStudent);
+                seatsData[targetIndex] = "";
+                renderAll();
+            }
+        }
+
+        // --- 拖曳邏輯 ---
+        let draggedInfo = null;
+
+        function handleDragStart(e) {
+            // 避免點擊事件和拖曳事件衝突
+            e.stopPropagation();
+            draggedInfo = {
+                studentStr: this.dataset.studentStr,
+                sourceType: this.dataset.sourceType,
+                sourceIndex: parseInt(this.dataset.sourceIndex)
+            };
+            setTimeout(() => this.classList.add('dragging'), 0);
+        }
+
+        function handleDragEnd(e) {
+            this.classList.remove('dragging');
+            draggedInfo = null;
+        }
+
+        function handleDragOver(e) { e.preventDefault(); }
+        function handleDragEnter(e) {
+            e.preventDefault();
+            const container = e.target.closest('.seat') || e.target.closest('.waiting-grid');
+            if (container) container.classList.add('drag-over');
+        }
+        function handleDragLeave(e) {
+            const container = e.target.closest('.seat') || e.target.closest('.waiting-grid');
+            if (container) container.classList.remove('drag-over');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            const targetSeat = e.target.closest('.seat');
+            const targetWaiting = e.target.closest('.waiting-grid');
+            
+            document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+
+            if (!draggedInfo) return;
+
+            if (targetSeat) {
+                const targetIndex = parseInt(targetSeat.dataset.index);
+                const existingStudent = seatsData[targetIndex];
+
+                if (draggedInfo.sourceType === 'seat') {
+                    seatsData[draggedInfo.sourceIndex] = existingStudent;
+                    seatsData[targetIndex] = draggedInfo.studentStr;
+                } else if (draggedInfo.sourceType === 'waiting') {
+                    waitingData.splice(draggedInfo.sourceIndex, 1);
+                    if (existingStudent !== "") waitingData.push(existingStudent);
+                    seatsData[targetIndex] = draggedInfo.studentStr;
+                }
+            } else if (targetWaiting) {
+                if (draggedInfo.sourceType === 'seat') {
+                    seatsData[draggedInfo.sourceIndex] = "";
+                    waitingData.push(draggedInfo.studentStr);
+                }
+            }
+            renderAll();
+        }
+
+        // --- 功能按鈕 ---
+        function togglePerspective() {
+            isTeacherView = !isTeacherView;
+            renderAll();
+        }
+
+        function resetSeats() {
+            if (confirm("確定要將所有學生移回待選區重新安排嗎？\n(您的操作將會自動儲存)")) {
+                seatsData = Array(30).fill("");
+                waitingData = [...allStudents];
+                renderAll();
+            }
+        }
+
+        function openEditModal() {
+            const modal = document.getElementById('editModal');
+            document.getElementById('studentListInput').value = allStudents.join('\n');
+            modal.style.display = 'flex';
+        }
+
+        function closeEditModal() {
+            document.getElementById('editModal').style.display = 'none';
+        }
+
+        function saveStudentList() {
+            const input = document.getElementById('studentListInput').value;
+            const newList = input.split('\n')
+                                 .map(s => normalizeStudentString(s))
+                                 .filter(s => s !== "");
+            
+            if (newList.length > 30) {
+                alert("學生人數不可超過座位上限 (30人)！");
+                return;
+            }
+
+            allStudents = newList;
+            seatsData = Array(30).fill("");
+            waitingData = [...allStudents];
+            
+            closeEditModal();
+            renderAll();
+            alert("名單已更新並重置座位！");
+        }
+
+        // --- 匯出圖片 ---
+        function exportToImage() {
+            const captureArea = document.getElementById('capture-area');
+            const btn = document.querySelector('.export-btn');
+            const viewName = isTeacherView ? "教師版" : "學生版";
+            
+            btn.textContent = "匯出中...";
+            btn.disabled = true;
+
+            const emptySeats = captureArea.querySelectorAll('.seat:empty');
+            emptySeats.forEach(s => s.style.borderStyle = 'solid');
+
+            html2canvas(captureArea, {
+                scale: 2,
+                backgroundColor: "#ffffff",
+                logging: false
+            }).then(canvas => {
+                const link = document.createElement('a');
+                link.download = `班級座位表_${viewName}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+
+                emptySeats.forEach(s => s.style.borderStyle = 'dashed');
+                btn.textContent = "📸 匯出當前視角";
+                btn.disabled = false;
+            }).catch(err => {
+                alert("匯出失敗，請再試一次！");
+                emptySeats.forEach(s => s.style.borderStyle = 'dashed');
+                btn.textContent = "📸 匯出當前視角";
+                btn.disabled = false;
+            });
+        }
+
+        // 網頁載入時執行
+        window.onload = function() {
+            loadFromLocalStorage();
+            renderAll();
+        };
+    </script>
+</body>
+</html>
